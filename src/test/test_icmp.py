@@ -136,3 +136,24 @@ def test_probe_icmp_error_expected_open(monkeypatch: pytest.MonkeyPatch) -> None
     assert result["reachable"] is False
     assert result["status"] == "FAIL"
     assert "Ping execution error: ping not found" in str(result["error"])
+
+
+def test_probe_icmp_ipv6_builds_ping6_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    """IPv6 ICMP targets invoke ping with -6."""
+    captured: dict[str, Any] = {}
+
+    def fake_run(*args: Any, **kwargs: Any) -> Any:
+        captured["args"] = args[0]
+        captured["timeout"] = kwargs.get("timeout")
+        return type("Completed", (), {"returncode": 0})()
+
+    monkeypatch.setattr("vlan_probe.probe.subprocess.run", fake_run)
+    result = probe_target(
+        target=_target(ip="2001:db8::1", expected_blocked=False),
+        timeout=2.0,
+        local_ips=set(),
+    )
+    assert captured["args"] == ["ping", "-6", "-c", "1", "-W", "2", "2001:db8::1"]
+    assert captured["timeout"] == 3.0
+    assert result["reachable"] is True
+    assert result["status"] == "PASS"

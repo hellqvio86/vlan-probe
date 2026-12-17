@@ -353,3 +353,26 @@ def test_probe_udp_oserror_expected_open(monkeypatch: pytest.MonkeyPatch) -> Non
     assert result["reachable"] is False
     assert result["status"] == "FAIL"
     assert "Socket error: Network unreachable" in str(result["error"])
+
+
+def test_probe_udp_ipv6_reachable() -> None:
+    """An IPv6 UDP endpoint on ::1 is probed with AF_INET6 and reported reachable."""
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    sock.bind(("::1", 0))
+    port = sock.getsockname()[1]
+    thread = _udp_echo_responder(sock)
+    try:
+        target = {
+            "name": "IPv6 UDP Service",
+            "vlan": "External",
+            "ip": "::1",
+            "port": port,
+            "protocol": "udp",
+            "expected_blocked": False,
+        }
+        result = probe_target(target=target, timeout=2.0, local_ips=set())
+        assert result["reachable"] is True
+        assert result["status"] == "PASS"
+    finally:
+        thread.join(timeout=2.0)
+        sock.close()

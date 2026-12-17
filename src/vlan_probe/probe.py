@@ -1,6 +1,7 @@
 """Core VLAN probe functionality."""
 
 import datetime
+import ipaddress
 import socket
 import subprocess
 import sys
@@ -10,6 +11,16 @@ from typing import Dict, Optional, Set
 DEFAULT_TIMEOUT = 2.0
 
 _SCTP_PROTO = getattr(socket, "IPPROTO_SCTP", 132)
+
+
+def _detect_address_family(ip: str) -> socket.AddressFamily:
+    """Detect whether an IP string is IPv6 (AF_INET6) or IPv4/hostname (AF_INET)."""
+    host = ip.split("%", 1)[0]
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return socket.AF_INET
+    return socket.AF_INET6 if isinstance(addr, ipaddress.IPv6Address) else socket.AF_INET
 
 
 def get_local_ips() -> Set[str]:
@@ -71,18 +82,18 @@ def probe_target(
     expected_blocked = bool(target.get("expected_blocked", True))
 
     is_self = ip in local_ips
+    family = _detect_address_family(ip=ip)
 
     start_time = time.time()
     reachable = False
     failure_reason: Optional[str] = None
 
     if protocol == "tcp":
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock = socket.socket(family, socket.SOCK_STREAM)
         sock.settimeout(timeout)
         try:
             sock.connect((ip, port))
             reachable = True
-            sock.close()
         except socket.timeout:
             reachable = False
             failure_reason = "Connection timed out"
@@ -92,8 +103,10 @@ def probe_target(
         except OSError as e:
             reachable = False
             failure_reason = f"Socket error: {e}"
+        finally:
+            sock.close()
     elif protocol == "udp":
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock = socket.socket(family, socket.SOCK_DGRAM)
         sock.settimeout(timeout)
         try:
             if port == 53:
@@ -119,9 +132,12 @@ def probe_target(
             sock.close()
     elif protocol == "icmp":
         ping_timeout_sec = max(1, int(round(timeout)))
+        ping_cmd = ["ping", "-6", "-c", "1", "-W", str(ping_timeout_sec), ip]
+        if family != socket.AF_INET6:
+            ping_cmd = ["ping", "-c", "1", "-W", str(ping_timeout_sec), ip]
         try:
             completed = subprocess.run(
-                ["ping", "-c", "1", "-W", str(ping_timeout_sec), ip],
+                ping_cmd,
                 capture_output=True,
                 text=True,
                 timeout=timeout + 1,
@@ -137,7 +153,7 @@ def probe_target(
             failure_reason = f"Ping execution error: {e}"
     elif protocol == "sctp":
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM, _SCTP_PROTO)
+            sock = socket.socket(family, socket.SOCK_STREAM, _SCTP_PROTO)
             sock.settimeout(timeout)
             try:
                 sock.connect((ip, port))

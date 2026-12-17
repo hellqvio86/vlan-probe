@@ -213,3 +213,36 @@ def test_probe_sctp_not_supported_expected_open(monkeypatch: pytest.MonkeyPatch)
     assert result["reachable"] is False
     assert result["status"] == "FAIL"
     assert "SCTP protocol error: [Errno 93] Protocol not supported" in str(result["error"])
+
+
+def test_probe_sctp_ipv6_uses_af_inet6(monkeypatch: pytest.MonkeyPatch) -> None:
+    """IPv6 SCTP targets create an AF_INET6 socket with IPPROTO_SCTP."""
+    created: list[Any] = []
+
+    class FakeSCTPSocket:
+        def __init__(self, family: Any, socktype: Any, proto: Any) -> None:
+            created.append(self)
+            self.family = family
+            self.socktype = socktype
+            self.proto = proto
+
+        def settimeout(self, timeout: float) -> None:
+            pass
+
+        def connect(self, addr: Any) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr("vlan_probe.probe.socket.socket", FakeSCTPSocket)
+    result = probe_target(
+        target=_target(ip="2001:db8::1", expected_blocked=False),
+        timeout=1.0,
+        local_ips=set(),
+    )
+    assert result["reachable"] is True
+    assert result["status"] == "PASS"
+    assert created[0].family == socket.AF_INET6
+    assert created[0].socktype == socket.SOCK_STREAM
+    assert created[0].proto == _sctp_proto()

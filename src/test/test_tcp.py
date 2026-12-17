@@ -153,3 +153,36 @@ def test_probe_tcp_oserror_expected_open(monkeypatch: pytest.MonkeyPatch) -> Non
     assert result["reachable"] is False
     assert result["status"] == "FAIL"
     assert "Socket error: Network unreachable" in str(result["error"])
+
+
+def test_probe_tcp_ipv6_reachable() -> None:
+    """An IPv6 TCP listener on ::1 is probed with AF_INET6 and reported reachable."""
+    server = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+    server.bind(("::1", 0))
+    server.listen(1)
+    port = server.getsockname()[1]
+    try:
+        target = {
+            "name": "Open IPv6 Service",
+            "vlan": "DMZ",
+            "ip": "::1",
+            "port": port,
+            "protocol": "tcp",
+            "expected_blocked": False,
+        }
+        result = probe_target(target=target, timeout=2.0, local_ips=set())
+        assert result["reachable"] is True
+        assert result["status"] == "PASS"
+        assert result["error"] is None
+    finally:
+        server.close()
+
+
+def test_detect_address_family_variants() -> None:
+    """Address family detection handles IPv4, IPv6, scoped IPv6, and hostnames."""
+    from vlan_probe.probe import _detect_address_family
+
+    assert _detect_address_family(ip="192.168.1.1") == socket.AF_INET
+    assert _detect_address_family(ip="2001:db8::1") == socket.AF_INET6
+    assert _detect_address_family(ip="fe80::1%eth0") == socket.AF_INET6
+    assert _detect_address_family(ip="example.com") == socket.AF_INET

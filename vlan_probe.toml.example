@@ -100,6 +100,14 @@ protocol = "udp"
 expected_blocked = false
 
 [[targets]]
+name = "External - Public DNS (IPv6)"
+vlan = "External"
+ip = "2606:4700:4700::1111"
+port = 53
+protocol = "udp"
+expected_blocked = false
+
+[[targets]]
 name = "Internal - Gateway Ping"
 vlan = "Internal"
 ip = "10.10.1.1"
