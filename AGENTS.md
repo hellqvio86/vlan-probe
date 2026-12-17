@@ -14,7 +14,8 @@ Guidelines for AI agents (and contributors) working in this repository.
 ## Before every change
 
 1. Pull latest `main` and branch off it.
-2. Make your change.
+2. Make your change and record user-facing changes under `## [Unreleased]` in
+   `CHANGELOG.md` (Keep a Changelog format: `Added`, `Changed`, `Fixed`, etc.).
 3. Run lint and tests (see below). All must pass.
 4. Commit with a conventional-commit message (`feat:`, `fix:`, `docs:`, `ci:`,
    `chore:`, etc.).
@@ -68,6 +69,8 @@ make hooks
 - Releases are cut from `main` only.
 - Bump the version in `pyproject.toml` **and** `src/vlan_probe/__init__.py`
   (`__version__`), then run `uv lock`.
+- Move entries from `## [Unreleased]` into a dated `## [X.Y.Z] - YYYY-MM-DD`
+  section in `CHANGELOG.md` and update the comparison links at the bottom.
 - Releases are created **only by the GitHub workflow** — never create tags or
   releases from the CLI with `gh`. Publishing the distribution to PyPI is
   handled by the GitLab CI workflow (trusted publishing).
