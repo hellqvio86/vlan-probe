@@ -14,8 +14,11 @@
 
 ## ✨ Features
 
+- **Dual-stack IPv4 & IPv6** — automatically detects address family
+  (`AF_INET` / `AF_INET6`) for every target, including scoped link-local IPv6
+  addresses and ICMPv6 (`ping -6`).
 - **Multi-protocol probing** — `tcp`, `udp` (DNS-aware on port 53, NTP-aware on
-  port 123), `icmp` (ping), and `sctp`.
+  port 123), `icmp` (ping / ping6), and `sctp`.
 - **Policy-first configuration** — declare what *should* be blocked vs.
   reachable; every deviation is reported as a violation 🔴.
 - **Concurrent execution** — multi-threaded worker pool (`-j` / `--concurrency`)
@@ -116,9 +119,33 @@ protocol = "udp"
 expected_blocked = false
 
 [[targets]]
+name = "External - Public DNS (IPv6)"
+vlan = "External"
+ip = "2606:4700:4700::1111"
+port = 53
+protocol = "udp"
+expected_blocked = false
+
+[[targets]]
+name = "Internal - Restricted Service (IPv6)"
+vlan = "Internal"
+ip = "2001:db8::10"
+port = 443
+protocol = "tcp"
+expected_blocked = true
+
+[[targets]]
 name = "Internal - Gateway Ping"
 vlan = "Internal"
 ip = "10.10.1.1"
+port = 0
+protocol = "icmp"
+expected_blocked = true
+
+[[targets]]
+name = "Internal - Gateway Ping (IPv6)"
+vlan = "Internal"
+ip = "2001:db8::1"
 port = 0
 protocol = "icmp"
 expected_blocked = true
@@ -141,7 +168,8 @@ Each target declares the firewall policy it expects:
 
 **Supported protocols:** `tcp` · `udp` (probed with DNS query on port 53, NTP
 request on port 123, or null byte; ICMP port-unreachable is detected) · `icmp`
-(via `ping`) · `sctp`.
+(via `ping` for IPv4, `ping -6` for IPv6) · `sctp`. All protocols support both
+IPv4 and IPv6 targets transparently.
 
 > **Note on UDP probing:** UDP is connectionless. For DNS (port 53) and NTP
 > (port 123), `vlan-probe` sends valid protocol request packets and awaits
