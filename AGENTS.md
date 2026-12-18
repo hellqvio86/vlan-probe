@@ -11,6 +11,26 @@ Guidelines for AI agents (and contributors) working in this repository.
 - After opening a PR, `main` is only updated by merging the PR. Do not force
   push to shared branches.
 
+## Privacy: never disclose the author's network
+
+This is a public repository. **Never give away the author's IP ranges** or any
+other detail of the author's own network.
+
+- Do not put the author's real IPv4/IPv6 addresses, subnets, delegated
+  prefixes, gateway addresses, hostnames, domain names, VLAN names/IDs or
+  MAC addresses anywhere in the repo: code, tests, fixtures, examples, docs,
+  `CHANGELOG.md`, commit messages, branch names, PR titles/descriptions or
+  issue comments.
+- This applies even when the values come from a real field test or a bug
+  report. Describe the result generically ("tested against a router on two
+  VLANs"), never with the actual addresses.
+- Use reserved documentation ranges for every example and test value:
+  - IPv4: `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` (RFC 5737)
+  - IPv6: `2001:db8::/32` (RFC 3849)
+  - Domains: `example.com`, `example.net`, `example.org` (RFC 2606)
+- Before every commit, check the diff for addresses and hostnames that are
+  not documentation values, and replace them.
+
 ## Before every change
 
 1. Pull latest `main` and branch off it.
