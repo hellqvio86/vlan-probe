@@ -2,13 +2,24 @@
 
 import datetime
 import ipaddress
+import secrets
 import socket
+import struct
 import subprocess
 import sys
 import time
-from typing import Dict, Optional, Set
+from typing import Dict, Optional, Set, Tuple
 
 DEFAULT_TIMEOUT = 2.0
+
+DHCP_SERVER_PORT = 67
+DHCP_CLIENT_PORT = 68
+_DHCP_MAGIC_COOKIE = b"\x63\x82\x53\x63"
+_DHCP_MSG_INFORM = 8
+_DHCP_BOOTREQUEST = 1
+_DHCP_BOOTREPLY = 2
+_DHCP_HEADER_LEN = 236
+_DHCP_MAX_REPLIES = 8
 
 _SCTP_PROTO = getattr(socket, "IPPROTO_SCTP", 132)
 
@@ -54,6 +65,90 @@ def get_local_ips() -> Set[str]:
         )
 
     return ips
+
+
+def build_dhcp_inform(xid: int, client_ip: str) -> bytes:
+    """Build a minimal DHCPINFORM (RFC 2131) packet for an already-configured client."""
+    header = struct.pack(
+        "!BBBBIHH4s4s4s4s16s64s128s",
+        _DHCP_BOOTREQUEST,  # op
+        1,  # htype: Ethernet
+        6,  # hlen
+        0,  # hops
+        xid,
+        0,  # secs
+        0,  # flags: unicast reply
+        socket.inet_aton(client_ip),  # ciaddr
+        bytes(4),  # yiaddr
+        bytes(4),  # siaddr
+        bytes(4),  # giaddr
+        bytes(16),  # chaddr
+        bytes(64),  # sname
+        bytes(128),  # file
+    )
+    options = _DHCP_MAGIC_COOKIE + bytes([53, 1, _DHCP_MSG_INFORM, 255])
+    return header + options
+
+
+def is_dhcp_reply(data: bytes, xid: int) -> bool:
+    """Return True if data is a BOOTREPLY carrying the DHCP magic cookie for transaction xid."""
+    if len(data) < _DHCP_HEADER_LEN + len(_DHCP_MAGIC_COOKIE):
+        return False
+    reply_xid = struct.unpack("!I", data[4:8])[0]
+    cookie = data[_DHCP_HEADER_LEN : _DHCP_HEADER_LEN + len(_DHCP_MAGIC_COOKIE)]
+    return data[0] == _DHCP_BOOTREPLY and reply_xid == xid and cookie == _DHCP_MAGIC_COOKIE
+
+
+def _local_source_ip(server_ip: str, server_port: int) -> str:
+    """Return the local IPv4 address the kernel would use to reach server_ip."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect((server_ip, server_port))
+        return str(sock.getsockname()[0])
+    finally:
+        sock.close()
+
+
+def probe_dhcp(
+    server_ip: str,
+    timeout: float = DEFAULT_TIMEOUT,
+    server_port: int = DHCP_SERVER_PORT,
+    client_port: int = DHCP_CLIENT_PORT,
+) -> Tuple[bool, Optional[str]]:
+    """
+    Verify that a DHCPv4 server answers by sending a unicast DHCPINFORM.
+
+    DHCPINFORM asks for configuration parameters only, so no lease is allocated.
+    Binding the DHCP client port (68) requires root / CAP_NET_BIND_SERVICE.
+
+    Returns:
+        Tuple of (reachable, failure_reason)
+    """
+    try:
+        client_ip = _local_source_ip(server_ip=server_ip, server_port=server_port)
+    except OSError as e:
+        return False, f"Socket error: {e}"
+
+    xid = secrets.randbits(32)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.settimeout(timeout)
+        sock.bind((client_ip, client_port))
+        sock.sendto(build_dhcp_inform(xid=xid, client_ip=client_ip), (server_ip, server_port))
+        for _ in range(_DHCP_MAX_REPLIES):
+            data, _addr = sock.recvfrom(1500)
+            if is_dhcp_reply(data=data, xid=xid):
+                return True, None
+        return False, "No matching DHCP reply received"
+    except PermissionError:
+        return False, f"Permission denied binding DHCP client port {client_port} (requires root)"
+    except socket.timeout:
+        return False, "Timed out waiting for DHCP reply"
+    except OSError as e:
+        return False, f"Socket error: {e}"
+    finally:
+        sock.close()
 
 
 def probe_target(
@@ -105,6 +200,8 @@ def probe_target(
             failure_reason = f"Socket error: {e}"
         finally:
             sock.close()
+    elif protocol == "udp" and port == DHCP_SERVER_PORT and family == socket.AF_INET:
+        reachable, failure_reason = probe_dhcp(server_ip=ip, timeout=timeout)
     elif protocol == "udp":
         sock = socket.socket(family, socket.SOCK_DGRAM)
         sock.settimeout(timeout)

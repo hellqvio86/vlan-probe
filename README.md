@@ -17,8 +17,8 @@
 - **Dual-stack IPv4 & IPv6** — automatically detects address family
   (`AF_INET` / `AF_INET6`) for every target, including scoped link-local IPv6
   addresses and ICMPv6 (`ping -6`).
-- **Multi-protocol probing** — `tcp`, `udp` (DNS-aware on port 53, NTP-aware on
-  port 123), `icmp` (ping / ping6), and `sctp`.
+- **Multi-protocol probing** — `tcp`, `udp` (DNS-aware on port 53, DHCP-aware on
+  port 67, NTP-aware on port 123), `icmp` (ping / ping6), and `sctp`.
 - **Policy-first configuration** — declare what *should* be blocked vs.
   reachable; every deviation is reported as a violation 🔴.
 - **Concurrent execution** — multi-threaded worker pool (`-j` / `--concurrency`)
@@ -166,16 +166,32 @@ Each target declares the firewall policy it expects:
 | `true`             | **deny**      | target is *reachable* → violation 🔴                  |
 | `false`            | **allow**     | target is *unreachable* → failure 🔴                  |
 
-**Supported protocols:** `tcp` · `udp` (probed with DNS query on port 53, NTP
-request on port 123, or null byte; ICMP port-unreachable is detected) · `icmp`
+**Supported protocols:** `tcp` · `udp` (probed with DNS query on port 53,
+DHCPINFORM on port 67, NTP request on port 123, or null byte; ICMP
+port-unreachable is detected) · `icmp`
 (via `ping` for IPv4, `ping -6` for IPv6) · `sctp`. All protocols support both
 IPv4 and IPv6 targets transparently.
 
-> **Note on UDP probing:** UDP is connectionless. For DNS (port 53) and NTP
-> (port 123), `vlan-probe` sends valid protocol request packets and awaits
-> responses. For other UDP ports, it sends a probe byte and waits for a response
-> or an ICMP Port Unreachable message. Silent UDP endpoints that drop
-> unsolicited packets will time out.
+> **Note on UDP probing:** UDP is connectionless. For DNS (port 53), DHCPv4
+> (port 67) and NTP (port 123), `vlan-probe` sends valid protocol request
+> packets and awaits responses. For other UDP ports, it sends a probe byte and
+> waits for a response or an ICMP Port Unreachable message. Silent UDP
+> endpoints that drop unsolicited packets will time out.
+>
+> The DHCPv4 probe sends a unicast `DHCPINFORM` (no lease is allocated) from
+> the DHCP client port 68 and expects a matching `BOOTREPLY`. Binding port 68
+> requires root, and the target should be the DHCP server on the probing
+> host's own subnet (typically its gateway):
+>
+> ```toml
+> [[targets]]
+> name = "Internal - Gateway DHCP"
+> vlan = "Internal"
+> ip = "10.10.1.1"
+> port = 67
+> protocol = "udp"
+> expected_blocked = false
+> ```
 
 ### Environment variables
 
